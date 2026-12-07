@@ -1,5 +1,5 @@
 //code by bitluni (send me a high five if you like the code)
-#include "esp_pm.h"
+//ported to the ESP32-C6: output through PARLIO and a 4-bit resistor DAC, see README.md
 
 #include "CompositeGraphics.h"
 #include "Image.h"
@@ -8,52 +8,36 @@
 #include "luni.h"
 #include "font6x8.h"
 
-//PAL MAX, half: 324x268 full: 648x536
-//NTSC MAX, half: 324x224 full: 648x448
+//one pixel is one 125 ns sample by one line
+//max: NTSC 422x226, PAL 414x247 (larger values are clamped; PAL rows above ~32 may be in overscan)
 const int XRES = 320;
 const int YRES = 200;
 
-//Graphics using the defined resolution for the backbuffer
-CompositeGraphics graphics(XRES, YRES);
-//Composite output using the desired mode (PAL/NTSC) and twice the resolution. 
-//It will center the displayed image automatically
-CompositeOutput composite(CompositeOutput::NTSC, XRES * 2, YRES * 2);
+//DAC pins, least significant bit first (see README.md for the resistor values)
+const int DAC_PINS[4] = {18, 19, 20, 21};
 
-//image and font from the included headers created by the converter. Each iamge uses its own namespace.
+//Composite output using the desired mode (PAL/NTSC). It centers the picture automatically
+CompositeOutput composite(CompositeOutput::NTSC, XRES, YRES, DAC_PINS);
+//Graphics drawing into the output buffers
+CompositeGraphics graphics(XRES, YRES);
+
+//image and font from the included headers created by the converter. Each image uses its own namespace.
 Image<CompositeGraphics> luni0(luni::xres, luni::yres, luni::pixels);
 
 //font is based on ASCII starting from char 32 (space), width end height of the monospace characters. 
-//All characters are staored in an image vertically. Value 0 is background.
+//All characters are stored in an image vertically. Value 0 is background.
 Font<CompositeGraphics> font(6, 8, font6x8::pixels);
-
-#include <soc/rtc.h>
 
 void setup()
 {
-  //highest clockspeed needed
-  esp_pm_lock_handle_t powerManagementLock;
-  esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "compositeCorePerformanceLock", &powerManagementLock);
-  esp_pm_lock_acquire(powerManagementLock);
-  
-  //initializing DMA buffers and I2S
-  composite.init();
-  //initializing graphics double buffer
-  graphics.init();
+  Serial.begin(115200);
+  //allocating the signal buffers and starting the output
+  if(!composite.init())
+    Serial.println("composite output failed to start (out of memory or PARLIO unavailable)");
+  //attaching the graphics to the output buffers
+  graphics.init(composite);
   //select font
   graphics.setFont(font);
-
-  //running composite output pinned to first core
-  xTaskCreatePinnedToCore(compositeCore, "compositeCoreTask", 1024, NULL, 1, NULL, 0);
-  //rendering the actual graphics in the main loop is done on the second core by default
-}
-
-void compositeCore(void *data)
-{
-  while (true)
-  {
-    //just send the graphics frontbuffer whithout any interruption 
-    composite.sendFrameHalfResolution(&graphics.frame);
-  }
 }
 
 void draw()
@@ -77,7 +61,7 @@ void draw()
   graphics.print((int)heap_caps_get_free_size(MALLOC_CAP_DEFAULT));
   graphics.print("\nrendered frame: ");
   static int frame = 0;
-  graphics.print(frame, 10, 4); //base 10, 6 characters 
+  graphics.print(frame, 10, 4); //base 10, at least 4 characters 
   graphics.print("\n        in hex: ");
   graphics.print(frame, 16, 4);
   frame++;

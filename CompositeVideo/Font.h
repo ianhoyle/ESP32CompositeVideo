@@ -15,7 +15,7 @@ class Font
   {
   }
 
-  void drawChar(Graphics &g, int x, int y, char ch, int frontColor, int backColor)
+  void drawChar(Graphics &g, int x, int y, unsigned char ch, int frontColor, int backColor)
   {
     const unsigned char *pix = &pixels[xres * yres * (ch - 32)];
     for(int py = 0; py < yres; py++)

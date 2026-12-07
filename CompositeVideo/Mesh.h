@@ -1,4 +1,5 @@
 #pragma once
+#include <stdlib.h>
 #include "Matrix.h"
 
 template<class Graphics>
@@ -17,21 +18,23 @@ class Mesh
   
   Mesh(int vertCount, const float verts[][3], int edgeCount_ = 0, const unsigned short edges_[][2] = 0, int triCount = 0, const unsigned short tris[][3] = 0, const float triNorms[][3] = 0)
     :vertexCount(vertCount),
-    vertices(verts),
-    edgeCount(edgeCount_),
-    edges(edges_),
     triangleCount(triCount),
+    edgeCount(edgeCount_),
+    vertices(verts),
+    triangleNormals(triNorms),
     triangles(tris),
-    triangleNormals(triNorms)
+    edges(edges_)
   {
     tvertices = (short(*)[3]) malloc(sizeof(short) * 3 * vertexCount);
+    tTriNormals = 0;
     if(triangleNormals)
       tTriNormals = (signed char(*)[3]) malloc(sizeof(signed char) * 3 * triangleCount);
   }
 
   ~Mesh()
   {
-    delete(tvertices);
+    free(tvertices);
+    free(tTriNormals);
   }
 
   void drawTriangles(Graphics &g, char color)
@@ -64,7 +67,8 @@ class Mesh
 
           const float L[3] = { 0, 0, -1 }; 
           
-          const float NdotL = max(0.0f, nx * L[0] + ny * L[1] + nz * L[2]);
+          float NdotL = nx * L[0] + ny * L[1] + nz * L[2];
+          if(NdotL < 0) NdotL = 0;
           c = (char) (color * NdotL + 0.5);
         }
         else

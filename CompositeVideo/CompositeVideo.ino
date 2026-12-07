@@ -1,5 +1,5 @@
 //code by bitluni (send me a high five if you like the code)
-#include "esp_pm.h"
+//ported to the ESP32-C6: output through PARLIO and a 4-bit resistor DAC, see README.md
 
 //#define SKULL
 //#define LOGO
@@ -20,17 +20,20 @@
 
 #include "font6x8.h"
 
-//PAL MAX, half: 324x268 full: 648x536
-//NTSC MAX, half: 324x224 full: 648x448
+//one pixel is one 125 ns sample by one line
+//max: NTSC 422x226, PAL 414x247 (larger values are clamped; PAL rows above ~32 may be in overscan)
 const int XRES = 320;
 const int YRES = 200;
 
-//Graphics using the defined resolution for the backbuffer and fixed buffer for triangles
-CompositeGraphics graphics(XRES, YRES, 1337);
+//DAC pins, least significant bit first (see README.md for the resistor values)
+const int DAC_PINS[4] = {18, 19, 20, 21};
 
-//Composite output using the desired mode (PAL/NTSC) and twice the resolution. 
-//It will center the displayed image automatically
-CompositeOutput composite(CompositeOutput::NTSC, XRES * 2, YRES * 2);
+//Composite output using the desired mode (PAL/NTSC). It centers the picture automatically
+CompositeOutput composite(CompositeOutput::NTSC, XRES, YRES, DAC_PINS);
+
+//Graphics drawing into the output buffers, with a fixed buffer for sorting triangles.
+//About half of a mesh's triangles face the camera, so 1600 covers the largest mesh (2539).
+CompositeGraphics graphics(XRES, YRES, 1600);
 
 #if defined(VENUS)
 Mesh<CompositeGraphics> model(venus::vertexCount, venus::vertices, 0, 0, venus::triangleCount, venus::triangles, venus::triangleNormals);
@@ -45,34 +48,18 @@ Image<CompositeGraphics> image(lablogo::xres, lablogo::yres, lablogo::pixels);
 
 Font<CompositeGraphics> font(6, 8, font6x8::pixels);
 
-#include <soc/rtc.h>
-
 void setup()
 {
-  //highest clockspeed needed
-  esp_pm_lock_handle_t powerManagementLock;
-  esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "compositeCorePerformanceLock", &powerManagementLock);
-  esp_pm_lock_acquire(powerManagementLock);
-  
-  //initializing DMA buffers and I2S
-  composite.init();
-  //initializing graphics double buffer
-  graphics.init();
+  Serial.begin(115200);
+  //allocating the signal buffers and starting the output
+  if(!composite.init())
+    Serial.println("composite output failed to start (out of memory or PARLIO unavailable)");
+  //attaching the graphics to the output buffers
+  if(!graphics.init(composite))
+    Serial.println("not enough memory for the triangle buffer");
   //select font
   graphics.setFont(font);
-
-  //running composite output pinned to first core
-  xTaskCreatePinnedToCore(compositeCore, "compositeCoreTask", 1024, NULL, 1, NULL, 0);
-  //rendering the actual graphics in the main loop is done on second core by default
-}
-
-void compositeCore(void *data)
-{
-  while (true)
-  {
-    //just send the graphics frontbuffer whithout any interruption 
-    composite.sendFrameHalfResolution(&graphics.frame);
-  }
+  Serial.printf("picture %dx%d, free heap %d bytes\n", graphics.xres, graphics.yres, (int)heap_caps_get_free_size(MALLOC_CAP_DEFAULT));
 }
 
 void drawSkull()
@@ -97,7 +84,7 @@ void drawVenus()
   u += 0.02;
   Matrix rotation = Matrix::rotation(-1.7, 1, 0, 0) * Matrix::rotation(u, 0, 0, 1);
   Matrix m0 = perspective * Matrix::translation(0, 1.7 * 0, 6) * rotation * Matrix::scaling(7);
-  model.transform(m0, rotation);  
+  model.transform(m0, rotation);
   model.drawTriangles(graphics, 40);
   graphics.flush();
 }
@@ -109,7 +96,7 @@ void drawLogo()
   u += 0.02;
   Matrix rotation = Matrix::rotation(-0.2, 1, 0, 0) * Matrix::rotation(u, 0, 1, 0);
   Matrix m0 = perspective * Matrix::translation(0, 1.7 * 0, 7) * rotation * Matrix::scaling(7);
-  model.transform(m0, rotation);  
+  model.transform(m0, rotation);
   model.drawTriangles(graphics, 40);
   graphics.flush();
 }
@@ -121,16 +108,16 @@ void drawDragon()
   u += 0.02;
   Matrix rotation = Matrix::rotation(-1.8 + sin(u * 0.3) * 0.2, 1, 0, 0) * Matrix::rotation(u, 0, 0, 1);
   Matrix m0 = perspective * Matrix::translation(0, 1.7 * 0, 6) * rotation * Matrix::scaling(8);
-  model.transform(m0, rotation);  
+  model.transform(m0, rotation);
   model.drawTriangles(graphics, 40);
   graphics.flush();
 }
 
 void draw()
 {
-  static int lastMillis = 0;
-  int t = millis();
-  int fps = 1000 / (t - lastMillis);
+  static unsigned long lastMillis = 0;
+  unsigned long t = millis();
+  int fps = t > lastMillis ? 1000 / (t - lastMillis) : 0;
   lastMillis = t;
 
   graphics.begin(54);
