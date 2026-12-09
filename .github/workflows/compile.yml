@@ -1,0 +1,41 @@
+name: Compile sketches
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  ESP32_CORE_VERSION: "4.0.0"
+  FQBN: esp32:esp32:esp32c6
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        sketch: [CompositeVideoSimple, CompositeVideo, LogoSign]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - name: Cache Arduino core
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.arduino15
+            ~/.cache/arduino
+          key: arduino-esp32-${{ env.ESP32_CORE_VERSION }}
+
+      - name: Install ESP32 core
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@${ESP32_CORE_VERSION}
+
+      - name: Compile ${{ matrix.sketch }}
+        run: arduino-cli compile --fqbn "$FQBN" --warnings default "${{ matrix.sketch }}"
