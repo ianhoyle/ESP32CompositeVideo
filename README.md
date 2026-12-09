@@ -37,6 +37,7 @@ If the picture looks too dark or too bright, change the `dacVolts` constructor a
 - Both sketches default to NTSC. For PAL, change `CompositeOutput::NTSC` to `CompositeOutput::PAL`.
 - `Image2Header` converts image files to C++ headers.
 - `StlConverter2` converts binary STL files to C++ mesh headers.
+- `Image2Mesh` turns a logo image (PNG, JPG, ...) straight into an extruded 3D mesh header, with a live preview and a triangle count sized for the C6. Save it as `custom.h` in the `CompositeVideo` folder and uncomment `#define CUSTOM`.
 
 Colors use a 0–54 scale, the same as the original project, so existing image headers keep working. The 4-bit DAC only has about 11 gray levels between black and white, so in-between colors are produced with 2×2 ordered dithering. Pass `dither = false` to the `CompositeOutput` constructor to turn that off.
 
