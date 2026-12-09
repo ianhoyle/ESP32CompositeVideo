@@ -5,6 +5,7 @@
 //#define LOGO
 #define VENUS
 //#define DRAGON
+//#define CUSTOM  //your own mesh: make custom.h with Image2Mesh or StlConverter2 (name "custom") and put it in this folder
 
 #include "Matrix.h"
 #include "CompositeGraphics.h"
@@ -17,6 +18,9 @@
 #include "logo3d.h"
 #include "dragon.h"
 #include "lablogo.h"
+#if defined(CUSTOM)
+#include "custom.h"
+#endif
 
 #include "font6x8.h"
 
@@ -43,6 +47,8 @@ Mesh<CompositeGraphics> model(dragon::vertexCount, dragon::vertices, 0, 0, drago
 Mesh<CompositeGraphics> model(logo3d::vertexCount, logo3d::vertices, 0, 0, logo3d::triangleCount, logo3d::triangles, logo3d::triangleNormals);
 #elif defined(SKULL)
 Mesh<CompositeGraphics> model(skull::vertexCount, skull::vertices, 0, 0, skull::triangleCount, skull::triangles, skull::triangleNormals);
+#elif defined(CUSTOM)
+Mesh<CompositeGraphics> model(custom::vertexCount, custom::vertices, 0, 0, custom::triangleCount, custom::triangles, custom::triangleNormals);
 #endif
 Image<CompositeGraphics> image(lablogo::xres, lablogo::yres, lablogo::pixels);
 
@@ -121,7 +127,7 @@ void draw()
   lastMillis = t;
 
   graphics.begin(54);
-  #if defined(LOGO)
+  #if defined(LOGO) || defined(CUSTOM)
     drawLogo();
   #elif defined(VENUS)
     drawVenus();
