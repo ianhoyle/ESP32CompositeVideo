@@ -8,7 +8,8 @@ on:
 
 env:
   ESP32_CORE_VERSION: "4.0.0"
-  FQBN: esp32:esp32:esp32c6
+  # Huge APP (3 MB app, no OTA): LogoSign outgrows the default 1.25 MB partition.
+  FQBN: esp32:esp32:esp32c6:PartitionScheme=huge_app
 
 jobs:
   compile:
