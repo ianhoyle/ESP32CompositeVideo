@@ -58,14 +58,21 @@ On the page:
 - **Motion:** speed, how far it swings left/right, and the bounce size.
 - **Brightness** and **background**.
 - **Visibility:** the top bar, the debug text, the render-time graph, the grid, the corner brackets and a large message line can each be switched on or off.
-- **Text:** the top-bar title and the message.
+- **Top bar:** the title, a 12- or 24-hour clock, the T+ run time, and the time zone. When the sign has joined a network with internet access it gets the time from NTP. Otherwise it takes the time from your phone each time the control page is opened, so open the page once after power-up.
+- **Message:** any text up to 127 characters (press Enter on the page for a new line). It can sit at the top, in the center over the logo (on a box), or at the bottom. There are four fonts (System 6x8, Mono, Sans, Sans big), sizes 1×–4×, word wrap on or off, and an all-capitals option. At the top or bottom the message can take up to half the logo area, and lines past that are dropped.
+- **Wi-Fi:** pick a network to join (Scan lists the networks nearby), or rename the sign's own access point and change its password. Press **Save & reboot**. This is stored separately from the other settings, and **Defaults** doesn't touch it. If the sign can't join, it falls back to its access point as before. **Forget**, or holding the **BOOT** button for 5 seconds, clears the saved Wi-Fi and goes back to the values in `LogoSign.ino`. Passwords travel unencrypted, because the page is plain HTTP.
+- **Power:** **Reboot**, and **Shut down**, which puts the chip into deep sleep with the video off, so the TV shows no signal. To start it again, press the reset button or unplug it and plug it back in.
 - **Edge margins:** move the margins until nothing is cut off. Every TV crops the edges of the picture by a different amount.
 
 Changes show immediately. **Save** keeps them after a restart. Saving writes to flash, which pauses interrupts for a moment, so the TV picture glitches briefly while it saves.
 
 To run it without Wi-Fi, set `ENABLE_WIFI` to 0; the defaults are in `Settings.h`.
 
-With Wi-Fi the sketch uses about 94% of the default app partition. If a large logo pushes it over, pick **Tools → Partition Scheme → Huge APP**.
+**Pick Tools → Partition Scheme → Huge APP.** With Wi-Fi and the message fonts, the sketch uses about 99% of the default app partition, and most custom logos push it over.
+
+The message fonts are in `MessageFonts.h`, made by `tools/make_fonts.py` from JetBrains Mono and Inter (SIL Open Font License). Edit the script to use other fonts or sizes.
+
+Settings saved by the previous version are kept. The new options start at their defaults.
 
 Colors use a 0–54 scale, the same as the original project, so existing image headers keep working. The 4-bit DAC only has about 11 gray levels between black and white, so in-between colors are produced with 2×2 ordered dithering. Pass `dither = false` to the `CompositeOutput` constructor to turn that off.
 
