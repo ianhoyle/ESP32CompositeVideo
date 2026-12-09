@@ -25,6 +25,10 @@ const char *AP_PASSWORD = "changeme123";
 const char *WEB_PASSWORD = "";
 // The page is also at http://logosign.local on networks that support mDNS
 const char *HOSTNAME = "logosign";
+// Holding this button for 5 seconds forgets the Wi-Fi saved from the page and reboots.
+// GPIO 9 is the BOOT button on ESP32-C6 boards. -1 = off.
+const int WIFI_RESET_PIN = 9;
+// The page's Wi-Fi section can override the network and access point set above.
 
 // =================================================
 
@@ -34,6 +38,11 @@ const char *HOSTNAME = "logosign";
 #include "Matrix.h"
 #include "font6x8.h"
 #include "Settings.h"
+#include "MessageFonts.h"
+#include <time.h>
+#include <ctype.h>
+#include <sys/time.h>
+#include <esp_sleep.h>
 
 #include "LogoMesh.h"
 
@@ -58,6 +67,37 @@ struct Stats
   uint32_t cornerHits;
   uint32_t frames;
 } stats;
+
+// ---------- clock and power, used by the web page ----------
+
+bool clockValid()
+{
+  return time(nullptr) > 1700000000; // set by NTP or the browser
+}
+
+// mode 1: 12-hour, 2: 24-hour. False if the time isn't known yet.
+bool formatClock(char *buf, size_t n, int mode)
+{
+  if (!clockValid()) return false;
+  time_t now = time(nullptr);
+  struct tm t;
+  localtime_r(&now, &t);
+  if (mode == 1)
+    snprintf(buf, n, "%d:%02d:%02d %s", t.tm_hour % 12 ? t.tm_hour % 12 : 12, t.tm_min, t.tm_sec, t.tm_hour < 12 ? "AM" : "PM");
+  else
+    snprintf(buf, n, "%02d:%02d:%02d", t.tm_hour, t.tm_min, t.tm_sec);
+  return true;
+}
+
+PowerAction powerAction = POWER_NONE;
+unsigned long powerActionAt = 0;
+
+// done a moment later, so the web page gets its answer and the TV shows what is happening
+void requestPower(PowerAction a)
+{
+  powerAction = a;
+  powerActionAt = millis() + 1500;
+}
 
 #include "WebControl.h"
 
@@ -151,20 +191,7 @@ void textClip(int x, int y, const char *s, int color, int maxChars)
   text(x, y, buf, color);
 }
 
-// text at twice the font size
-void bigText(int x, int y, const char *s, int color)
-{
-  for (; *s; s++, x += 12)
-  {
-    unsigned char ch = *s;
-    if (ch < 32 || ch >= 128) continue;
-    const unsigned char *pix = &font6x8::pixels[6 * 8 * (ch - 32)];
-    for (int py = 0; py < 8; py++)
-      for (int px = 0; px < 6; px++)
-        if (pix[py * 6 + px])
-          graphics.fillRect(x + px * 2, y + py * 2, 2, 2, color);
-  }
-}
+#include "MessageText.h"
 
 // ---------- overlay pieces ----------
 
@@ -221,6 +248,8 @@ void formatUptime(char *buf, size_t n)
 float bounceX = -1, bounceY = -1, bounceVX = 1, bounceVY = 1;
 unsigned long lastEdgeX = 0, lastEdgeY = 0;
 
+void drawLogoArea(float t, float dt, int left, int top, int right, int bottom);
+
 void drawFrame(float t, float dt)
 {
   int bg = settings.background;
@@ -240,11 +269,23 @@ void drawFrame(float t, float dt)
   {
     if ((millis() / 500) & 1)
       graphics.fillRect(left, top + 2, 4, 4, textColor);
-    char up[16];
-    formatUptime(up, sizeof(up));
-    int upX = right - (int)strlen(up) * 6;
-    textClip(left + 8, top, settings.title, textColor, (upX - left - 14) / 6);
-    text(upX, top, up, textColor);
+    // right side: clock and/or run time
+    char info[40] = "";
+    if (settings.clockMode)
+    {
+      if (!formatClock(info, sizeof(info), settings.clockMode))
+        strcpy(info, settings.clockMode == 1 ? "--:--:-- --" : "--:--:--");
+    }
+    if (settings.showUptime)
+    {
+      char up[16];
+      formatUptime(up, sizeof(up));
+      if (info[0]) strcat(info, "  ");
+      strcat(info, up);
+    }
+    int infoX = right - (int)strlen(info) * 6;
+    textClip(left + 8, top, settings.title, textColor, (infoX - left - 14) / 6);
+    text(infoX, top, info, textColor);
     graphics.fillRect(left, top + 10, right - left, 1, dimColor);
     top += 13;
   }
@@ -283,22 +324,53 @@ void drawFrame(float t, float dt)
     bottom = y0 - 6;
   }
 
-  // message
-  if (settings.showMessage && settings.message[0])
+  // message: top and bottom take room from the logo, center is drawn over it
+  static char msgText[sizeof(settings.msg)];
+  MessageLayout message;
+  message.count = 0;
+  if (settings.showMessage && settings.msg[0])
   {
-    int len = min((int)strlen(settings.message), (right - left) / 12);
-    char msg[40];
-    snprintf(msg, sizeof(msg), "%.*s", len, settings.message);
-    bigText((left + right) / 2 - len * 6, bottom - 16, msg, textColor);
-    bottom -= 20;
+    snprintf(msgText, sizeof(msgText), "%s", settings.msg);
+    if (settings.msgCaps)
+      for (char *c = msgText; *c; c++) *c = toupper(*c);
+    if (settings.msgPos == MSG_CENTER)
+      layoutMessage(message, msgText, right - left - 16, bottom - top - 16);
+    else
+      layoutMessage(message, msgText, right - left, (bottom - top) / 2);
+    if (settings.msgPos == MSG_TOP)
+    {
+      drawMessage(message, (left + right) / 2, top + 2, textColor);
+      top += message.height + 6;
+    }
+    else if (settings.msgPos == MSG_BOTTOM)
+    {
+      drawMessage(message, (left + right) / 2, bottom - message.height, textColor);
+      bottom -= message.height + 6;
+    }
   }
 
-  // logo area
-  int areaW = right - left, areaH = bottom - top;
   if (settings.showGrid)
     drawGrid(left, top, right, bottom);
   if (settings.showBrackets)
     drawBrackets(left, top, right, bottom);
+  drawLogoArea(t, dt, left, top, right, bottom);
+
+  if (message.count && settings.msgPos == MSG_CENTER)
+  {
+    // on a box so it reads over the logo
+    int cx = (left + right) / 2, cy = (top + bottom) / 2;
+    int pad = 4 * settings.msgSize;
+    int bx = cx - message.width / 2 - pad, by = cy - message.height / 2 - pad;
+    int bw = message.width + 2 * pad, bh = message.height + 2 * pad;
+    graphics.fillRect(bx, by, bw, bh, bg);
+    graphics.rect(bx, by, bw, bh, dimColor);
+    drawMessage(message, cx, cy - message.height / 2, textColor);
+  }
+}
+
+void drawLogoArea(float t, float dt, int left, int top, int right, int bottom)
+{
+  int areaW = right - left, areaH = bottom - top;
   if (areaW < 20 || areaH < 20)
     return;
   // a little room so the logo doesn't touch the brackets
@@ -364,6 +436,72 @@ void drawFrame(float t, float dt)
   drawLogo(bounceX, bounceY, scale, yaw, pitch);
 }
 
+// ---------- power, time zone, reset button ----------
+
+// a full screen of text, for the moments before a reboot or shutdown
+void statusScreen(const char *line1, const char *line2)
+{
+  graphics.begin(0);
+  const MessageFont &f = *messageFonts[2];
+  TextLine l1 = {line1, (int)strlen(line1), 0}, l2 = {line2, (int)strlen(line2), 0};
+  for (int i = 0; i < l1.n; i++) l1.w += f.widths[glyphIndex(line1[i])];
+  for (int i = 0; i < l2.n; i++) l2.w += f.widths[glyphIndex(line2[i])];
+  drawTextLine(graphics.xres / 2 - l1.w, graphics.yres / 2 - f.height * 2, l1, f, 2, 50);
+  drawTextLine(graphics.xres / 2 - l2.w / 2, graphics.yres / 2 + 8, l2, f, 1, 30);
+  graphics.end();
+  graphics.begin(0); // second buffer too, so the picture holds still
+  drawTextLine(graphics.xres / 2 - l1.w, graphics.yres / 2 - f.height * 2, l1, f, 2, 50);
+  drawTextLine(graphics.xres / 2 - l2.w / 2, graphics.yres / 2 + 8, l2, f, 1, 30);
+  graphics.end();
+}
+
+void doPowerAction()
+{
+  if (powerAction == POWER_REBOOT)
+  {
+    statusScreen("REBOOTING", "back in a few seconds");
+    delay(300);
+    ESP.restart();
+  }
+  statusScreen("SHUTDOWN", "press reset or reconnect power to start");
+  delay(1500);
+  networkStop();
+  // with no wake-up source the chip sleeps until reset or power is cycled.
+  // The video stops, so the TV shows "no signal".
+  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+  esp_deep_sleep_start();
+}
+
+void applyTimezone()
+{
+  static char applied[sizeof(settings.timezone)] = "";
+  if (strcmp(applied, settings.timezone))
+  {
+    strcpy(applied, settings.timezone);
+    setenv("TZ", applied, 1);
+    tzset();
+  }
+}
+
+void checkWifiResetButton()
+{
+  static unsigned long pressedSince = 0;
+  if (WIFI_RESET_PIN < 0 || !ENABLE_WIFI) return;
+  if (digitalRead(WIFI_RESET_PIN) == HIGH)
+  {
+    pressedSince = 0;
+    return;
+  }
+  if (!pressedSince) pressedSince = millis();
+  if (millis() - pressedSince > 5000)
+  {
+    statusScreen("WI-FI RESET", "back to the settings in LogoSign.ino");
+    networkForget();
+    delay(1500);
+    ESP.restart();
+  }
+}
+
 // ---------- setup / loop ----------
 
 void setup()
@@ -376,6 +514,9 @@ void setup()
     Serial.println("not enough memory for the triangle buffer");
   graphics.setFont(font);
   measureLogo();
+  applyTimezone();
+  if (WIFI_RESET_PIN >= 0)
+    pinMode(WIFI_RESET_PIN, INPUT_PULLUP);
   Serial.printf("picture %dx%d, logo %d triangles, free heap %lu\n", graphics.xres, graphics.yres, LOGO_MESH::triangleCount, (unsigned long)ESP.getFreeHeap());
   networkStart();
 }
@@ -414,4 +555,8 @@ void loop()
   }
 
   networkHandle();
+  applyTimezone();
+  checkWifiResetButton();
+  if (powerAction != POWER_NONE && (long)(millis() - powerActionAt) >= 0)
+    doPowerAction();
 }
