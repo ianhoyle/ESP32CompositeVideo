@@ -37,7 +37,35 @@ If the picture looks too dark or too bright, change the `dacVolts` constructor a
 - Both sketches default to NTSC. For PAL, change `CompositeOutput::NTSC` to `CompositeOutput::PAL`.
 - `Image2Header` converts image files to C++ headers.
 - `StlConverter2` converts binary STL files to C++ mesh headers.
+- `LogoSign` is a logo display for events, with a Wi-Fi control page (see below).
 - `Image2Mesh` turns a logo image (PNG, JPG, ...) straight into an extruded 3D mesh header, with a live preview and a triangle count sized for the C6. Save it as `custom.h` in the `CompositeVideo` folder and uncomment `#define CUSTOM`.
+
+## LogoSign: a logo display with a phone control page
+
+`LogoSign` shows your logo as large as the screen allows, with a status overlay. You control it from a phone over Wi-Fi.
+
+1. Make your logo's header with `Image2Mesh`, name it `custom`, and put `custom.h` in the `LogoSign` folder. Without it, bitluni's logo is shown.
+2. Edit the configuration block at the top of `LogoSign.ino`:
+   - Set PAL or NTSC.
+   - **Change `AP_PASSWORD`.**
+   - To join an existing network instead, fill in `WIFI_SSID`/`WIFI_PASSWORD`. If the sign can't connect within 15 seconds, it opens its own access point instead.
+   - Set `WEB_PASSWORD` if other people are on that network.
+3. Upload. Then connect your phone to the `LogoSign` Wi-Fi network and open `http://192.168.4.1`. If it joined your network, use the IP address printed on the serial monitor and in the debug text, or `http://logosign.local`.
+
+On the page:
+
+- **Mode:** fill screen, bounce or spin.
+- **Motion:** speed, how far it swings left/right, and the bounce size.
+- **Brightness** and **background**.
+- **Visibility:** the top bar, the debug text, the render-time graph, the grid, the corner brackets and a large message line can each be switched on or off.
+- **Text:** the top-bar title and the message.
+- **Edge margins:** move the margins until nothing is cut off. Every TV crops the edges of the picture by a different amount.
+
+Changes show immediately. **Save** keeps them after a restart. Saving writes to flash, which pauses interrupts for a moment, so the TV picture glitches briefly while it saves.
+
+To run it without Wi-Fi, set `ENABLE_WIFI` to 0; the defaults are in `Settings.h`.
+
+With Wi-Fi the sketch uses about 94% of the default app partition. If a large logo pushes it over, pick **Tools → Partition Scheme → Huge APP**.
 
 Colors use a 0–54 scale, the same as the original project, so existing image headers keep working. The 4-bit DAC only has about 11 gray levels between black and white, so in-between colors are produced with 2×2 ordered dithering. Pass `dither = false` to the `CompositeOutput` constructor to turn that off.
 

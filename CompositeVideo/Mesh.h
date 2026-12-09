@@ -37,7 +37,8 @@ class Mesh
     free(tTriNormals);
   }
 
-  void drawTriangles(Graphics &g, char color)
+  //ambient: share of the color that unlit faces still get (0..1)
+  void drawTriangles(Graphics &g, char color, float ambient = 0)
   {
     const float scaleN = 1.0f / 127.0f;
     
@@ -69,7 +70,7 @@ class Mesh
           
           float NdotL = nx * L[0] + ny * L[1] + nz * L[2];
           if(NdotL < 0) NdotL = 0;
-          c = (char) (color * NdotL + 0.5);
+          c = (char) (color * (ambient + (1 - ambient) * NdotL) + 0.5);
         }
         else
           c = i % 40;
